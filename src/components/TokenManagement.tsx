@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { useWalletBalance } from '@/hooks/useWalletBalance';
+import { useWallet } from '@/contexts/WalletContext';
 import { filterLatinOnly } from '@/utils/validation';
 import { FormFieldLabel, FormInput } from '@/components/ui/form-components';
 
@@ -28,47 +29,14 @@ export default function TokenManagement() {
   const [searchQuery, setSearchQuery] = useState('');
   const [tokens, setTokens] = useState<Token[]>([]);
   const [loading, setLoading] = useState(true);
-  const [userAddress, setUserAddress] = useState<string>('');
+  const { userAddress: connectedAddress } = useWallet();
+  const userAddress = connectedAddress ?? '';
   const [searchResults, setSearchResults] = useState<Token[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchPerformed, setSearchPerformed] = useState(false);
 
   // Получаем данные кошелька
   const { balanceData } = useWalletBalance(userAddress);
-
-  // Получаем адрес пользователя из новой системы кошельков
-  useEffect(() => {
-    const updateUserAddress = async () => {
-      try {
-        const { getWalletsFromStorage } = await import('@/utils/crypto');
-        const storage = getWalletsFromStorage();
-        
-        if (storage.currentWalletId) {
-          const currentWallet = storage.wallets.find(w => w.id === storage.currentWalletId);
-          if (currentWallet) {
-            setUserAddress(currentWallet.address);
-          } else {
-            setUserAddress('');
-          }
-        } else {
-          setUserAddress('');
-        }
-      } catch (error) {
-        console.error('Ошибка при получении адреса кошелька:', error);
-        setUserAddress('');
-      }
-    };
-
-    // Обновляем адрес при загрузке
-    updateUserAddress();
-
-    // Слушаем изменения кошелька
-    window.addEventListener('walletChanged', updateUserAddress);
-
-    return () => {
-      window.removeEventListener('walletChanged', updateUserAddress);
-    };
-  }, []);
 
   // Загружаем токены пользователя из базы данных
   useEffect(() => {

@@ -6,15 +6,6 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const txHash = searchParams.get('txHash');
     const contractAddress = searchParams.get('contractAddress');
-    const privateKey = searchParams.get('privateKey');
-
-    if (!privateKey) {
-      return NextResponse.json(
-        { error: 'Private key is required' },
-        { status: 400 }
-      );
-    }
-
     if (!txHash && !contractAddress) {
       return NextResponse.json(
         { error: 'Either transaction hash or contract address is required' },
@@ -22,7 +13,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const orgonWebService = createOrgonWebService(privateKey);
+    const orgonWebService = createOrgonWebService();
 
     // Проверяем подключение к сети
     const isConnected = await orgonWebService.checkConnection();

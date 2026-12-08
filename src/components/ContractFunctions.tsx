@@ -11,7 +11,8 @@ import {
     SheetDescription,
 } from "@/components/ui/sheet";
 import {FormFieldLabel, FormInput, ButtonPrimary, ButtonSecondary, ButtonCancel, ButtonGroup} from "@/components/ui/form-components";
-import {getWalletsFromStorage} from "@/utils/crypto";
+import {useWallet} from "@/contexts/WalletContext";
+import {postJson, signWithOrgonLink} from "@/lib/orgonlink";
 
 /**
  * Рендерит кнопку функции контракта
@@ -151,27 +152,13 @@ export default function ContractFunctions({
     const [parameters, setParameters] = useState<Record<string, any>>({});
     const [result, setResult] = useState<any>(null);
     const [loadingCall, setLoadingCall] = useState(false);
-    const [password, setPassword] = useState('');
+    const [txStage, setTxStage] = useState<'' | 'prepare' | 'sign' | 'submit'>('');
     const [showPasswordModal, setShowPasswordModal] = useState(false);
-    const [isWalletConnected, setIsWalletConnected] = useState(false);
+    const {userAddress, isConnected: isWalletConnected} = useWallet();
     const [showFunctionInfo, setShowFunctionInfo] = useState(false);
     const [selectedFunctionInfo, setSelectedFunctionInfo] = useState<ContractFunction | null>(null);
     const [contractDecimals, setContractDecimals] = useState<number | null>(null);
     const [isSheetOpen, setIsSheetOpen] = useState(false);
-
-    // Проверяем подключение кошелька
-    useEffect(() => {
-        const checkWalletConnection = async () => {
-            try {
-                const storage = getWalletsFromStorage();
-                setIsWalletConnected(!!storage.currentWalletId && !!storage.wallets.find(w => w.id === storage.currentWalletId));
-            } catch (err) {
-                setIsWalletConnected(false);
-            }
-        };
-
-        checkWalletConnection();
-    }, []);
 
     // Загружаем функции контракта
     useEffect(() => {
@@ -190,16 +177,7 @@ export default function ContractFunctions({
 
                 // Загружаем значение decimals отдельно
                 try {
-                    // Получаем адрес подключенного кошелька
-                    const storage = getWalletsFromStorage();
-
-                    let walletAddress = null;
-                    if (storage.currentWalletId) {
-                        const currentWallet = storage.wallets.find(w => w.id === storage.currentWalletId);
-                        if (currentWallet) {
-                            walletAddress = currentWallet.address;
-                        }
-                    }
+                    const walletAddress = userAddress;
 
                     const decimalsResponse = await fetch(`/api/tokens/${contractAddress}/call`, {
                         method: 'POST',
@@ -238,6 +216,7 @@ export default function ContractFunctions({
         if (contractAddress) {
             fetchFunctions();
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [contractAddress]);
 
     // Сброс параметров при смене функции
@@ -292,80 +271,79 @@ export default function ContractFunctions({
             setLoadingCall(true);
             setError(null);
 
-            // Преобразуем параметры в правильные типы
+            if (!userAddress) {
+                throw new Error('Подключите OrgonLink');
+            }
+
+            // Числа передаём строками, чтобы не терять точность на больших значениях
             const processedParameters = selectedFunction.inputs.map((input, index) => {
                 const value = parameters[`${input.name || ''}_${index}`];
-
-                // Простая конвертация типов
-                if (input.type.includes('uint') || input.type.includes('int')) {
-                    return parseInt(value) || 0;
+                if (input.type.includes('int')) {
+                    return String(value ?? '').trim() || '0';
                 } else if (input.type.includes('bool')) {
-                    return value === 'true';
-                } else {
-                    return value;
+                    return value === 'true' || value === true;
                 }
+                return value;
             });
 
-            // Получаем зашифрованный приватный ключ и адрес из новой системы кошельков
-            const storage = getWalletsFromStorage();
-
-            let currentWalletAddress = null;
-            let encryptedPrivateKey = null;
-
-            if (storage.currentWalletId) {
-                const currentWallet = storage.wallets.find(w => w.id === storage.currentWalletId);
-                if (currentWallet) {
-                    currentWalletAddress = currentWallet.address;
-                    // Передаем полный объект encryptedData
-                    encryptedPrivateKey = currentWallet.encryptedData;
-                }
-            }
-
-            if (!currentWalletAddress) {
-                throw new Error('Кошелек не подключен');
-            }
-
-            const response = await fetch(`/api/tokens/${contractAddress}/call`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
+            if (selectedFunction.type !== 'send') {
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const data = await postJson<any>(`/api/tokens/${contractAddress}/call`, {
                     functionName: selectedFunction.name,
                     parameters: processedParameters,
-                    functionType: selectedFunction.type,
-                    password: selectedFunction.type === 'send' ? password : undefined,
-                    encryptedPrivateKey: encryptedPrivateKey,
-                    fromAddress: currentWalletAddress
-                }),
+                    functionType: 'call',
+                    fromAddress: userAddress,
+                });
+                setResult(data);
+                // Сохраняем значение decimals при вызове функции decimals
+                if (data.functionName === 'decimals' && data.result !== undefined) {
+                    setContractDecimals(Number(data.result));
+                }
+                return;
+            }
+
+            // send: сервер собирает транзакцию → подпись в OrgonLink → отправка в сеть
+            setTxStage('prepare');
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const prepared = await postJson<any>(`/api/tokens/${contractAddress}/call`, {
+                functionName: selectedFunction.name,
+                parameters: processedParameters,
+                functionType: 'send',
+                fromAddress: userAddress,
             });
 
-            const data = await response.json();
+            setTxStage('sign');
+            const signedTransaction = await signWithOrgonLink(prepared.transaction, userAddress);
 
-            if (!response.ok) {
-                throw new Error(data.error || 'Ошибка вызова функции');
-            }
+            setTxStage('submit');
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const sent = await postJson<any>('/api/tx/broadcast', {signedTransaction});
 
-            setResult(data);
+            setResult({
+                success: true,
+                functionName: selectedFunction.name,
+                functionType: 'send',
+                parameters: processedParameters,
+                result: null,
+                transactionId: sent.transactionId,
+                transactionUrl: sent.transactionUrl,
+                message: sent.status === 'PENDING'
+                    ? `Транзакция ${selectedFunction.name} отправлена, ожидает подтверждения`
+                    : `Транзакция ${selectedFunction.name} выполнена успешно`,
+            });
             setShowPasswordModal(false);
-            setPassword('');
-
-            // Сохраняем значение decimals при вызове функции decimals
-            if (data.functionName === 'decimals' && data.result !== undefined) {
-                setContractDecimals(Number(data.result));
-            }
+            window.dispatchEvent(new CustomEvent('balanceUpdated'));
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Ошибка вызова функции');
         } finally {
             setLoadingCall(false);
+            setTxStage('');
         }
     };
 
-    // Обработка подтверждения пароля
+    // Подтверждение отправки транзакции
     const handlePasswordConfirm = () => {
-        if (password.trim()) {
-            callFunction();
-        }
+        callFunction();
     };
 
     // Показать информацию о функции
@@ -387,9 +365,9 @@ export default function ContractFunctions({
         return (
             <div className="bg-yellow-50 border border-yellow-200 rounded-md p-4">
                 <div className="text-yellow-800">
-                    <strong>Кошелек не подключен</strong>
+                    <strong>OrgonLink не подключён</strong>
                     <br/>
-                    Для работы с функциями контракта необходимо подключить кошелек.
+                    Для работы с функциями контракта подключите кошелёк OrgonLink (кнопка в шапке).
                 </div>
             </div>
         );
@@ -454,7 +432,6 @@ export default function ContractFunctions({
                                         (selectedFunc) => {
                                             setSelectedFunction(selectedFunc);
                                             setShowPasswordModal(false);
-                                            setPassword('');
                                             setResult(null);
                                             setError(null);
                                             setIsSheetOpen(true);
@@ -489,7 +466,6 @@ export default function ContractFunctions({
                                         (selectedFunc) => {
                                             setSelectedFunction(selectedFunc);
                                             setShowPasswordModal(false);
-                                            setPassword('');
                                             setResult(null);
                                             setError(null);
                                             setIsSheetOpen(true);
@@ -508,7 +484,6 @@ export default function ContractFunctions({
                 if (!open) {
                     setIsSheetOpen(false);
                     setShowPasswordModal(false);
-                    setPassword('');
                 }
             }}>
                 <SheetContent className="w-full sm:max-w-2xl overflow-y-auto p-6 sm:p-8">
@@ -528,36 +503,20 @@ export default function ContractFunctions({
                                                 <strong className="font-semibold">Функция:</strong> {selectedFunction.name}
                                             </p>
                                             <p className="text-sm text-gray-600 leading-relaxed">
-                                                Для отправки транзакции необходим пароль для расшифровки приватного ключа
+                                                {txStage === 'prepare' && 'Готовим транзакцию…'}
+                                                {txStage === 'sign' && 'Подтвердите транзакцию в окне OrgonLink'}
+                                                {txStage === 'submit' && 'Отправляем транзакцию в сеть…'}
+                                                {!txStage && 'Транзакция будет подписана в OrgonLink от имени подключённого аккаунта.'}
                                             </p>
-                                        </div>
-
-                                        <div className="mb-6">
-                                            <FormFieldLabel htmlFor="modalPassword">
-                                                Введите пароль для подтверждения *
-                                            </FormFieldLabel>
-                                            <FormInput
-                                                type="password"
-                                                id="modalPassword"
-                                                value={password}
-                                                onChange={(e) => setPassword(e.target.value)}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter' && !loadingCall) {
-                                                        e.preventDefault();
-                                                        if (password.trim()) {
-                                                            handlePasswordConfirm();
-                                                        }
-                                                    }
-                                                }}
-                                                placeholder="Введите пароль"
-                                            />
+                                            {error && (
+                                                <p className="mt-2 text-sm text-red-600">{error}</p>
+                                            )}
                                         </div>
 
                                         <ButtonGroup>
                                             <ButtonCancel
                                                 onClick={() => {
                                                     setShowPasswordModal(false);
-                                                    setPassword('');
                                                 }}
                                                 disabled={loadingCall}
                                             >
@@ -565,10 +524,10 @@ export default function ContractFunctions({
                                             </ButtonCancel>
                                             <ButtonPrimary
                                                 onClick={handlePasswordConfirm}
-                                                disabled={!password.trim() || loadingCall}
+                                                disabled={loadingCall}
                                                 loading={loadingCall}
                                             >
-                                                Подтвердить
+                                                Подписать в OrgonLink
                                             </ButtonPrimary>
                                         </ButtonGroup>
                                     </div>
