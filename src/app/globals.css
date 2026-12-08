@@ -1,0 +1,391 @@
+@import "tailwindcss";
+
+@plugin "tailwindcss-animate";
+
+@custom-variant dark (&:is(.dark *));
+
+/* TildaSans Variable Font - оптимизирован для русского языка */
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* Fallback определения для разных весов TildaSans */
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 100;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 200;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 300;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 500;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 600;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 800;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'TildaSans';
+    src: url('/fonts/TildaSans-VF.woff') format('woff'),
+    url('/fonts/TildaSans-VF.ttf') format('truetype');
+    font-weight: 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+/* Fallback на системные шрифты */
+
+:root {
+    /* Основная цветовая палитра согласно ТЗ orgon.space */
+    --primary-color: #f83c3c; /* Красный для кнопок */
+    --secondary-color: #5B0872; /* Фиолетовый для заголовков */
+    --accent-color: #876BB7; /* Сиреневый для карточек */
+    --success-color: #10b981;
+    --warning-color: #f59e0b;
+    --error-color: #ef4444;
+
+    /* Цвета для светлой темы согласно ТЗ */
+    --background-secondary: #f8fafc;
+    --background-tertiary: #f1f5f9;
+    --surface: #ffffff;
+    --surface-hover: #f8fafc;
+
+    /* Цвета текста согласно ТЗ */
+    --text-primary: #5B0872; /* Фиолетовый для заголовков */
+    --text-secondary: #5B0872; /* Фиолетовый для подзаголовков */
+    --text-tertiary: #ffffff; /* Белый для описаний */
+    --text-muted: #5B0872; /* Фиолетовый для обычного текста */
+    --text-dark: #333333; /* Темный для форм */
+
+    /* Границы и разделители */
+    --border-light: #e2e8f0;
+    --border-medium: #cbd5e1;
+    --border-strong: #94a3b8;
+
+    /* Шрифты */
+    --font-tilda: 'TildaSans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+    /* Градиенты */
+    --gradient-primary: linear-gradient(135deg, #f83c3c 0%, #d63031 100%);
+    --gradient-secondary: linear-gradient(135deg, #5B0872 0%, #4A0564 100%);
+    --gradient-accent: linear-gradient(135deg, #876BB7 0%, #6B5B95 100%);
+    --gradient-surface: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+    --gradient-background: linear-gradient(to bottom, #f1f1f0 0%, #ffffff 100%);
+    --radius: 0.625rem;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --chart-1: oklch(0.646 0.222 41.116);
+    --chart-2: oklch(0.6 0.118 184.704);
+    --chart-3: oklch(0.398 0.07 227.392);
+    --chart-4: oklch(0.828 0.189 84.429);
+    --chart-5: oklch(0.769 0.188 70.08);
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
+}
+
+@theme inline {
+    /* Шрифты */
+    --font-sans: 'TildaSans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-tilda: 'TildaSans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+    /* Кастомные цвета проекта */
+    --color-primary-custom: #5B0872;
+    --color-secondary-custom: #876BB7;
+    --color-accent-custom: #f83c3c;
+
+    /* Gray палитра */
+    --color-gray-50: #f9fafb;
+    --color-gray-100: #f3f4f6;
+    --color-gray-200: #e5e7eb;
+    --color-gray-300: #d1d5db;
+    --color-gray-400: #9ca3af;
+    --color-gray-500: #6b7280;
+    --color-gray-600: #4b5563;
+    --color-gray-700: #374151;
+    --color-gray-800: #1f2937;
+    --color-gray-900: #111827;
+
+    /* Border Radius */
+    --radius-xs: 2px;
+    --radius-sm: calc(var(--radius) - 4px);
+    --radius-custom: 8px;
+    --radius-md: calc(var(--radius) - 2px);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) + 4px);
+    --radius-2xl: 24px;
+    --radius-3xl: 32px;
+    --radius-button: 10px;
+    --radius-card: 16px;
+    --radius-input: 12px;
+    --radius-full: 9999px;
+
+    /* Цвета Shadcn UI */
+    --color-background: var(--background);
+    --color-foreground: var(--foreground);
+    --color-card: var(--card);
+    --color-card-foreground: var(--card-foreground);
+    --color-popover: var(--popover);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-primary: var(--primary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-secondary: var(--secondary);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-muted: var(--muted);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-destructive: var(--destructive);
+    --color-border: var(--border);
+    --color-input: var(--input);
+    --color-ring: var(--ring);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
+    --color-sidebar: var(--sidebar);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --background-secondary: #111111;
+        --background-tertiary: #1a1a1a;
+        --surface: #1f1f1f;
+        --surface-hover: #2a2a2a;
+
+        --text-primary: #ffffff;
+        --text-secondary: #e5e5e5;
+        --text-tertiary: #b3b3b3;
+        --text-muted: #888888;
+        --text-dark: #ffffff;
+
+        --border-light: #333333;
+        --border-medium: #444444;
+        --border-strong: #555555;
+
+        --gradient-surface: linear-gradient(135deg, #1a1a1a 0%, #0f0f0f 100%);
+    }
+}
+
+/* Универсальный шрифт для всех элементов */
+* {
+    font-family: var(--font-tilda), serif;
+}
+
+/* Пример использования шрифта TildaSans с разными весами */
+
+.font-tilda-regular {
+    font-family: 'TildaSans', sans-serif;
+    font-weight: 400;
+}
+
+.font-tilda-medium {
+    font-family: 'TildaSans', sans-serif;
+    font-weight: 500;
+}
+
+.font-tilda-semibold {
+    font-family: 'TildaSans', sans-serif;
+    font-weight: 600;
+}
+
+.font-tilda-bold {
+    font-family: 'TildaSans', sans-serif;
+    font-weight: 700;
+}
+
+/* Класс для использования TildaSans вместо Lato */
+.use-tilda {
+    font-family: var(--font-tilda), serif;
+}
+
+body {
+    color: var(--text-primary);
+    font-family: var(--font-tilda), serif;
+    min-height: 100vh;
+    line-height: 1.6;
+}
+
+/* Утилитарные классы для лучшей читаемости */
+.text-readable {
+    color: var(--text-primary);
+}
+
+.text-readable-secondary {
+    color: var(--text-secondary);
+}
+
+.text-readable-muted {
+    color: var(--text-tertiary);
+}
+
+.bg-surface {
+    background-color: var(--surface);
+}
+
+.bg-surface-hover:hover {
+    background-color: var(--surface-hover);
+}
+
+.border-readable {
+    border-color: var(--border-light);
+}
+
+/* Стили для инпутов - принудительно темный текст */
+input[type="text"],
+input[type="password"],
+input[type="email"],
+input[type="url"],
+input[type="number"],
+input[type="search"],
+textarea {
+    color: #333333 !important;
+}
+
+/* Стили для placeholder */
+input::placeholder,
+textarea::placeholder {
+    color: #666666 !important;
+    opacity: 1;
+}
+
+/* Стили для инпутов в фокусе */
+input:focus,
+textarea:focus {
+    color: #333333 !important;
+}
+
+.dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --chart-1: oklch(0.488 0.243 264.376);
+    --chart-2: oklch(0.696 0.17 162.48);
+    --chart-3: oklch(0.769 0.188 70.08);
+    --chart-4: oklch(0.627 0.265 303.9);
+    --chart-5: oklch(0.645 0.246 16.439);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.488 0.243 264.376);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    }
+  body {
+    @apply bg-background text-foreground;
+    }
+}

@@ -1,0 +1,66 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Token {
+  id          String   @id @default(cuid())
+  tokenId     String?  @map("token_id") // ID для ORC-10, null для ORC-20
+  name        String
+  symbol      String
+  type        TokenType
+  decimals    Int
+  totalSupply String?  @map("total_supply")
+  url         String?  // URL токена
+  issuer      String   // Адрес создателя токена
+  
+  // Код контракта (для ORC-20)
+  sourceCode  String?  @map("source_code")
+  bytecode    String?
+  abi         String?  // JSON строка
+  
+  // Дополнительные поля для будущего расширения
+  isDeployed  Boolean  @default(false) @map("is_deployed")
+  deployedTx  String?  @map("deployed_tx") // transaction hash
+  network     String   @default("testnet") // testnet/mainnet
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  // Связь с пользователями, которые добавили этот токен
+  userTokens  UserToken[]
+  
+  @@map("tokens")
+}
+
+model UserToken {
+  id          String   @id @default(cuid())
+  userAddress String   @map("user_address")
+  tokenId     String   @map("token_id")
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  
+  // Связи
+  token       Token    @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  
+  @@unique([userAddress, tokenId])
+  @@map("user_tokens")
+}
+
+enum TokenType {
+  orc10
+  orc20
+  orc20_mintable
+  orc20_blacklist
+  orc20_whitelist
+  orc20_mintable_blacklist
+  orc20_mintable_whitelist
+}
