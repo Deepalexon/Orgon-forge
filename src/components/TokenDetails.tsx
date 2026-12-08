@@ -4,7 +4,8 @@ import {useState, useEffect} from 'react';
 import {createPortal} from 'react-dom';
 import toast from 'react-hot-toast';
 import {filterLatinOnly} from '@/utils/validation';
-import {getWalletsFromStorage} from "@/utils/crypto";
+import {useWallet} from "@/contexts/WalletContext";
+import {runSignedFlow} from "@/lib/orgonlink";
 import {FormFieldLabel, FormInput, ButtonPrimary, ButtonCancel, ButtonGroup} from "@/components/ui/form-components";
 
 
@@ -34,7 +35,8 @@ export default function TokenDetails({token, onBack, balanceData, onBalanceUpdat
     const [transferAddress, setTransferAddress] = useState('');
     const [isTransferLoading, setIsTransferLoading] = useState(false);
     const [showPasswordModal, setShowPasswordModal] = useState(false);
-    const [modalPassword, setModalPassword] = useState('');
+    const {userAddress} = useWallet();
+    const [transferStage, setTransferStage] = useState<'' | 'prepare' | 'sign' | 'submit'>('');
     const [modalError, setModalError] = useState('');
     const [tokenDetails, setTokenDetails] = useState<any>(null);
     const [loadingDetails, setLoadingDetails] = useState(true);
@@ -220,14 +222,19 @@ export default function TokenDetails({token, onBack, balanceData, onBalanceUpdat
             return;
         }
 
-        // Показываем модальное окно для ввода пароля
+        if (!userAddress) {
+            toast.error('Подключите OrgonLink');
+            return;
+        }
+
+        // Показываем окно подтверждения перевода
         setShowPasswordModal(true);
         setModalError('');
     };
 
     const handlePasswordSubmit = async () => {
-        if (!modalPassword) {
-            setModalError('Пароль обязателен');
+        if (!userAddress) {
+            setModalError('Подключите OrgonLink');
             return;
         }
 
@@ -235,66 +242,48 @@ export default function TokenDetails({token, onBack, balanceData, onBalanceUpdat
         setModalError('');
 
         try {
-            // Получаем данные кошелька из новой системы
-            const storage = getWalletsFromStorage();
-
-            if (!storage.currentWalletId) {
-                setModalError('Кошелек не подключен');
-                return;
-            }
-
-            const currentWallet = storage.wallets.find(w => w.id === storage.currentWalletId);
-            if (!currentWallet) {
-                setModalError('Кошелек не найден');
-                return;
-            }
-
-            const response = await fetch('/api/tokens/transfer', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            const result = await runSignedFlow<any>({
+                prepareUrl: '/api/tokens/transfer',
+                prepareBody: {
                     tokenId: token.type === 'orc10' ? (tokenDetails?.id || token.name) : token.address, // Для ORC-10 используем ID, для ORC-20 - адрес контракта
                     tokenType: token.type,
-                    fromAddress: currentWallet.address,
+                    fromAddress: userAddress,
                     toAddress: transferAddress,
                     amount: transferAmount,
-                    encryptedPrivateKey: currentWallet.encryptedData,
-                    password: modalPassword
-                }),
+                },
+                submitUrl: '/api/tx/broadcast',
+                address: userAddress,
+                onStage: setTransferStage,
             });
 
-            if (response.ok) {
-                const result = await response.json();
-                toast.success(result.message || 'Токен успешно переведен!');
-
-                // Очищаем форму и закрываем модальное окно
-                setTransferAmount('');
-                setTransferAddress('');
-                setModalPassword('');
-                setShowPasswordModal(false);
-
-                // Обновляем баланс токена
-                if (onBalanceUpdate) {
-                    onBalanceUpdate();
-                }
-
-                // Для ORC-20 токенов также обновляем актуальный баланс из блокчейна
-                if (token.type?.startsWith('orc20') && tokenDetails?.contractAddress && balanceData?.data?.rawData?.address) {
-                    await loadOrc20Balance(tokenDetails.contractAddress, balanceData.data.rawData.address);
-                }
-
+            if (result.status === 'PENDING') {
+                toast.success('Перевод отправлен, ожидает подтверждения в сети');
             } else {
-                const errorData = await response.json();
-                setModalError(errorData.error || 'Ошибка при переводе токена');
+                toast.success(`Токен успешно переведён на адрес ${transferAddress}`);
             }
 
+            // Очищаем форму и закрываем модальное окно
+            setTransferAmount('');
+            setTransferAddress('');
+            setShowPasswordModal(false);
+            window.dispatchEvent(new CustomEvent('balanceUpdated'));
+
+            // Обновляем баланс токена
+            if (onBalanceUpdate) {
+                onBalanceUpdate();
+            }
+
+            // Для ORC-20 токенов также обновляем актуальный баланс из блокчейна
+            if (token.type?.startsWith('orc20') && tokenDetails?.contractAddress && balanceData?.data?.rawData?.address) {
+                await loadOrc20Balance(tokenDetails.contractAddress, balanceData.data.rawData.address);
+            }
         } catch (error) {
             console.error('Ошибка при переводе:', error);
-            setModalError('Ошибка при переводе токена');
+            setModalError(error instanceof Error ? error.message : 'Ошибка при переводе токена');
         } finally {
             setIsTransferLoading(false);
+            setTransferStage('');
         }
     };
 
@@ -512,7 +501,7 @@ export default function TokenDetails({token, onBack, balanceData, onBalanceUpdat
                 </>
             )}
 
-            {/* Модальное окно для ввода пароля */}
+            {/* Окно подтверждения перевода через OrgonLink */}
             {showPasswordModal && createPortal(
                 <div
                     className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
@@ -531,26 +520,12 @@ export default function TokenDetails({token, onBack, balanceData, onBalanceUpdat
                         </div>
 
                         <div className="mb-6">
-                            <FormFieldLabel htmlFor="modalPassword">
-                                Введите пароль для подтверждения *
-                            </FormFieldLabel>
-                            <FormInput
-                                type="password"
-                                id="modalPassword"
-                                value={modalPassword}
-                                onChange={(e) => setModalPassword(e.target.value)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && !isTransferLoading) {
-                                        e.preventDefault();
-                                        if (modalPassword) {
-                                            handlePasswordSubmit();
-                                        } else {
-                                            setModalError('Пароль обязателен');
-                                        }
-                                    }
-                                }}
-                                placeholder="Введите пароль"
-                            />
+                            <p className="text-sm text-gray-600">
+                                {transferStage === 'prepare' && 'Готовим транзакцию…'}
+                                {transferStage === 'sign' && 'Подтвердите перевод в окне OrgonLink'}
+                                {transferStage === 'submit' && 'Отправляем перевод в сеть…'}
+                                {!transferStage && 'Перевод будет подписан в OrgonLink.'}
+                            </p>
                             {modalError && (
                                 <p className="mt-2 text-sm text-red-600">{modalError}</p>
                             )}
@@ -560,7 +535,6 @@ export default function TokenDetails({token, onBack, balanceData, onBalanceUpdat
                             <ButtonCancel
                                 onClick={() => {
                                     setShowPasswordModal(false);
-                                    setModalPassword('');
                                     setModalError('');
                                 }}
                                 disabled={isTransferLoading}
@@ -572,7 +546,7 @@ export default function TokenDetails({token, onBack, balanceData, onBalanceUpdat
                                 disabled={isTransferLoading}
                                 loading={isTransferLoading}
                             >
-                                Подтвердить
+                                Подписать в OrgonLink
                             </ButtonPrimary>
                         </ButtonGroup>
                     </div>

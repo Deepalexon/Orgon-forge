@@ -1,208 +1,66 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
-import {
-  createEncryptedPrivateKey,
-  decryptPrivateKeyData,
-  EncryptedPrivateKeyData,
-  WalletInfo,
-  getCurrentWallet,
-  getWalletsFromStorage,
-  deriveAddressFromPrivateKey
-} from '@/utils/crypto';
+import { useWallet } from '@/contexts/WalletContext';
 import { useWalletBalance } from '@/hooks/useWalletBalance';
-import WalletSelector from './WalletSelector';
-import AddWalletModal from './AddWalletModal';
+import { ORGONLINK_INSTALL_URL } from '@/lib/orgonlink';
 import {TEXT} from "@/constants/text";
 
-// Интерфейс для данных кошелька
-export interface WalletData {
-  encryptedPrivateKey: string
-  salt: string
-  iv: string
-  passwordHash: string
-  userAddress: string
+function shortAddress(address: string): string {
+  return address.length > 14 ? `${address.slice(0, 6)}…${address.slice(-6)}` : address;
 }
 
-
 export default function WalletConnectButton() {
-  const [isConnected, setIsConnected] = useState(false);
-  const [userAddress, setUserAddress] = useState('');
+  const { isInstalled, isChecking, isConnecting, isConnected, userAddress, connect, disconnect } = useWallet();
   const [showDropdown, setShowDropdown] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
-  const [currentWallet, setCurrentWallet] = useState<WalletInfo | null>(null);
-  const [balances, setBalances] = useState({
-    orgon: 0,
-    bandwidth: 0,
-    energy: 0
-  });
 
   // Хук для получения баланса кошелька
   const { balanceData, loading: balanceLoading, error: balanceError, refetch: refetchBalance } = useWalletBalance(userAddress || null);
-  
-  // Состояние для модальных окон
-  const [showWalletSelector, setShowWalletSelector] = useState(false);
-  const [showAddWalletModal, setShowAddWalletModal] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
 
-  // Получение балансов пользователя
-  const fetchBalances = useCallback(async (address: string) => {
-    try {
-      // Здесь будет API вызов для получения балансов
-      // Пока устанавливаем заглушки
-      setBalances({
-        orgon: 1000.50,
-        bandwidth: 5000,
-        energy: 2500
-      });
-    } catch (error) {
-      console.error('Ошибка при получении балансов:', error);
-    }
-  }, []);
-
-  // Проверка подключенного кошелька при загрузке
+  // Обновляем баланс по событию от других компонентов (после транзакций)
   useEffect(() => {
-    const checkWalletConnection = async () => {
-      try {
-        const storage = getWalletsFromStorage();
-        
-        if (storage.wallets.length > 0) {
-          if (storage.currentWalletId) {
-            const wallet = storage.wallets.find(w => w.id === storage.currentWalletId);
-            if (wallet) {
-              setCurrentWallet(wallet);
-              setUserAddress(wallet.address);
-              setIsConnected(true);
-              await fetchBalances(wallet.address);
-            }
-          } else {
-            // Если есть кошельки, но не выбран текущий, показываем селектор
-            setShowWalletSelector(true);
-          }
-        }
-      } catch (error) {
-        console.error('Ошибка при проверке подключения кошелька:', error);
-      } finally {
-        setIsInitialLoading(false);
-      }
+    const handleBalanceUpdate = () => {
+      if (userAddress) refetchBalance();
     };
-
-    checkWalletConnection();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Слушаем события обновления баланса
-  useEffect(() => {
-    const handleBalanceUpdate = async () => {
-      if (userAddress) {
-        await fetchBalances(userAddress);
-      }
-    };
-
     window.addEventListener('balanceUpdated', handleBalanceUpdate);
+    return () => window.removeEventListener('balanceUpdated', handleBalanceUpdate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userAddress]);
 
-    return () => {
-      window.removeEventListener('balanceUpdated', handleBalanceUpdate);
-    };
-  }, [userAddress, fetchBalances]);
+  const router = useRouter();
 
-
-  // Показ уведомления
-  const showNotification = (type: 'success' | 'error' | 'info', message: string) => {
-    switch (type) {
-      case 'success':
-        toast.success(message);
-        break;
-      case 'error':
-        toast.error(message);
-        break;
-      case 'info':
-        toast(message, { icon: 'ℹ️' });
-        break;
+  const handleConnect = async () => {
+    try {
+      const address = await connect();
+      toast.success(`OrgonLink подключён: ${shortAddress(address)}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Не удалось подключить OrgonLink');
     }
   };
 
-  // Функции для дроп-дауна
-  const router = useRouter();
-  
   const handleManageTokens = () => {
     setShowDropdown(false);
-    // Переходим на страницу управления токенами
     router.push('/tokens/manage');
   };
 
-  const handleSwitchWallet = () => {
-    setShowDropdown(false);
-    // Показываем селектор кошельков
-    setShowWalletSelector(true);
+  const handleCopyAddress = async () => {
+    if (!userAddress) return;
+    try {
+      await navigator.clipboard.writeText(userAddress);
+      toast.success('Адрес скопирован');
+    } catch {
+      toast.error('Не удалось скопировать адрес');
+    }
   };
 
   const handleLogout = () => {
     setShowDropdown(false);
-    handleDisconnect();
+    disconnect();
+    toast.success('Forge отключён от OrgonLink');
   };
-
-  // Отключение кошелька
-  const handleDisconnect = () => {
-    try {
-      setIsConnected(false);
-      setUserAddress('');
-      setCurrentWallet(null);
-      setBalances({ orgon: 0, bandwidth: 0, energy: 0 });
-      setShowDropdown(false);
-      showNotification('success', 'Кошелек отключен');
-      
-      // Уведомляем другие компоненты об изменении кошелька
-      window.dispatchEvent(new CustomEvent('walletChanged'));
-    } catch (error) {
-      console.error('Ошибка при отключении кошелька:', error);
-      showNotification('error', 'Ошибка при отключении кошелька');
-    }
-  };
-
-  // Обработчики для модальных окон
-  const handleWalletSelected = async (wallet: WalletInfo) => {
-    setCurrentWallet(wallet);
-    setUserAddress(wallet.address);
-    setIsConnected(true);
-    await fetchBalances(wallet.address);
-    showNotification('success', `Подключен кошелек: ${wallet.name}`);
-    
-    // Уведомляем другие компоненты об изменении кошелька
-    window.dispatchEvent(new CustomEvent('walletChanged'));
-  };
-
-  const handleWalletRemoved = () => {
-    setIsConnected(false);
-    setUserAddress('');
-    setCurrentWallet(null);
-    setBalances({ orgon: 0, bandwidth: 0, energy: 0 });
-    showNotification('info', 'Все кошельки удалены');
-    
-    // Уведомляем другие компоненты об изменении кошелька
-    window.dispatchEvent(new CustomEvent('walletChanged'));
-  };
-
-  const handleWalletAdded = async (wallet: WalletInfo) => {
-    setCurrentWallet(wallet);
-    setUserAddress(wallet.address);
-    setIsConnected(true);
-    await fetchBalances(wallet.address);
-    showNotification('success', `Добавлен новый кошелек: ${wallet.name}`);
-    
-    // Уведомляем другие компоненты об изменении кошелька
-    window.dispatchEvent(new CustomEvent('walletChanged'));
-  };
-
-  const handleAddWallet = () => {
-    setShowDropdown(false);
-    setShowAddWalletModal(true);
-  };
-
 
   // Закрытие дроп-дауна при клике вне его
   useEffect(() => {
@@ -251,7 +109,7 @@ export default function WalletConnectButton() {
     <>
       {/* Кнопка подключения/статус кошелька */}
       <div className="flex items-center space-x-3">
-        {isInitialLoading ? (
+        {isChecking ? (
           <div className="bg-white/10 backdrop-blur-sm px-6 py-2 rounded-full border border-white/20">
             <div className="flex items-center space-x-2">
               <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
@@ -274,7 +132,7 @@ export default function WalletConnectButton() {
                 <div className="flex items-center space-x-2">
                   <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse shadow-sm"></div>
                   <span className="text-sm font-bold text-white font-mono">
-                    {currentWallet ? currentWallet.name : userAddress}
+                    {userAddress ? shortAddress(userAddress) : ''}
                   </span>
                   <svg
                     className={`w-4 h-4 text-white transition-transform duration-200 ${showDropdown ? 'rotate-180' : ''}`}
@@ -298,12 +156,10 @@ export default function WalletConnectButton() {
                   <div className="px-4 py-3 border-b border-gray-200">
                     <div className="flex items-center space-x-2 mb-2">
                       <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
-                      <span className="text-sm font-medium text-gray-700">Подключенный кошелек</span>
+                      <span className="text-sm font-medium text-gray-700">OrgonLink подключён</span>
                     </div>
-                    <p className="text-xs text-gray-500 font-mono">{userAddress}</p>
-                    {currentWallet && (
-                      <p className="text-xs text-gray-400">{currentWallet.name}</p>
-                    )}
+                    <p className="text-xs text-gray-500 font-mono break-all">{userAddress}</p>
+                    <p className="text-xs text-gray-400 mt-1">Сменить аккаунт можно в окне OrgonLink</p>
                   </div>
 
                   {/* Баланс ORGON */}
@@ -379,26 +235,11 @@ export default function WalletConnectButton() {
                       <span>{TEXT.HEADERS.TOKEN_MANAGEMENT}</span>
                     </button>
                     <button
-                      onClick={() => {
-                        setShowDropdown(false);
-                        setIsHovering(false);
-                        handleSwitchWallet();
-                      }}
+                      onClick={handleCopyAddress}
                       className="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors flex items-center space-x-3"
                     >
                       <div className="w-1 h-4 bg-gray-400 rounded-full"></div>
-                      <span>Сменить кошелек</span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setShowDropdown(false);
-                        setIsHovering(false);
-                        handleAddWallet();
-                      }}
-                      className="w-full text-left px-4 py-3 text-sm text-blue-600 hover:bg-blue-50 transition-colors flex items-center space-x-3"
-                    >
-                      <div className="w-1 h-4 bg-blue-500 rounded-full"></div>
-                      <span>Добавить кошелек</span>
+                      <span>Скопировать адрес</span>
                     </button>
                   </div>
 
@@ -413,7 +254,7 @@ export default function WalletConnectButton() {
                       className="w-full text-left px-4 py-3 text-sm text-red-600 hover:bg-red-50 transition-colors flex items-center space-x-3"
                     >
                       <div className="w-1 h-4 bg-red-500 rounded-full"></div>
-                      <span>Выход</span>
+                      <span>Отключить</span>
                     </button>
                   </div>
                 </div>
@@ -421,44 +262,37 @@ export default function WalletConnectButton() {
             </div>
           </div>
         ) : (
-          <button
-            onClick={() => {
-              const storage = getWalletsFromStorage();
-              if (storage.wallets.length > 0) {
-                setShowWalletSelector(true);
-              } else {
-                setShowAddWalletModal(true);
-              }
-            }}
-            className="px-6 py-2 text-sm text-white rounded-lg transition-all duration-200 font-medium shadow-lg"
-            style={{
-              backgroundColor: '#f83c3c',
-              borderRadius: '10px',
-              fontSize: '16px'
-            }}
-          >
-            Подключить кошелек
-          </button>
+          isInstalled ? (
+            <button
+              onClick={handleConnect}
+              disabled={isConnecting}
+              className="px-6 py-2 text-sm text-white rounded-lg transition-all duration-200 font-medium shadow-lg disabled:opacity-60"
+              style={{
+                backgroundColor: '#f83c3c',
+                borderRadius: '10px',
+                fontSize: '16px'
+              }}
+            >
+              {isConnecting ? 'Подтвердите в OrgonLink…' : 'Подключить OrgonLink'}
+            </button>
+          ) : (
+            <a
+              href={ORGONLINK_INSTALL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Расширение OrgonLink не найдено в браузере"
+              className="px-6 py-2 text-sm text-white rounded-lg transition-all duration-200 font-medium shadow-lg"
+              style={{
+                backgroundColor: '#f83c3c',
+                borderRadius: '10px',
+                fontSize: '16px'
+              }}
+            >
+              Установить OrgonLink
+            </a>
+          )
         )}
       </div>
-
-
-
-      {/* Модальное окно выбора кошелька */}
-      <WalletSelector
-        isOpen={showWalletSelector}
-        onClose={() => setShowWalletSelector(false)}
-        onWalletSelected={handleWalletSelected}
-        onWalletRemoved={handleWalletRemoved}
-      />
-
-      {/* Модальное окно добавления кошелька */}
-      <AddWalletModal
-        isOpen={showAddWalletModal}
-        onClose={() => setShowAddWalletModal(false)}
-        onWalletAdded={handleWalletAdded}
-      />
-
     </>
   );
 }

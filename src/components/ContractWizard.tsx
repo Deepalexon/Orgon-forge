@@ -3,7 +3,8 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
-import { getCurrentWallet, decryptPrivateKeyData } from '@/utils/crypto';
+import { useWallet } from '@/contexts/WalletContext';
+import { runSignedFlow } from '@/lib/orgonlink';
 import { Orc20Features, ContractType } from '@/types/contract';
 import { TEXT } from '@/constants/text';
 import { filterLatinOnly } from '@/utils/validation';
@@ -663,8 +664,9 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
   const [contractParams, setContractParams] = useState<any>(null);
 
   // Состояние для модального окна подтверждения деплоя
+  const { userAddress, isConnected, connect } = useWallet();
   const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [modalPassword, setModalPassword] = useState('');
+  const [deployStage, setDeployStage] = useState<'' | 'prepare' | 'sign' | 'submit'>('');
   const [modalError, setModalError] = useState('');
   const [isDeployLoading, setIsDeployLoading] = useState(false);
 
@@ -752,21 +754,29 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
   };
 
   const handleSaveAndDeploy = async () => {
-    // Проверяем подключение кошелька
-    const currentWallet = getCurrentWallet();
-    if (!currentWallet) {
-      setError('Кошелек не подключен. Пожалуйста, подключите кошелек.');
-      return;
+    setError(null);
+    setModalError('');
+    if (!isConnected) {
+      try {
+        await connect();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Подключите OrgonLink');
+        return;
+      }
     }
-
-    // Показываем модальное окно для ввода пароля
+    // Показываем окно подтверждения деплоя
     setShowPasswordModal(true);
+  };
+
+  const closeDeployModal = () => {
+    setShowPasswordModal(false);
+    setDeployStage('');
     setModalError('');
   };
 
   const handlePasswordSubmit = async () => {
-    if (!modalPassword) {
-      setModalError('Пароль обязателен');
+    if (!userAddress) {
+      setModalError('Подключите OrgonLink');
       return;
     }
 
@@ -775,122 +785,60 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
 
     try {
       if (contractType === 'orc10') {
-        // Для ORC-10 используем специальный API
-        console.log('Загружаем ORC-10 токен...');
-
-        // Получаем текущий кошелек
-        const currentWallet = getCurrentWallet();
-        if (!currentWallet) {
-          setModalError('Кошелек не подключен. Пожалуйста, подключите кошелек.');
-          return;
-        }
-
-        // Расшифровываем приватный ключ
-        const privateKey = await decryptPrivateKeyData(currentWallet.encryptedData, modalPassword);
-        if (!privateKey) {
-          setModalError('Неверный пароль.');
-          return;
-        }
-
-        const deployResponse = await fetch('/api/deploy-orc10', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
+        // ORC-10: сервер собирает транзакцию AssetIssue, OrgonLink подписывает
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const deployResult = await runSignedFlow<any>({
+          prepareUrl: '/api/deploy-orc10/prepare',
+          prepareBody: {
+            issuer: userAddress,
+            name: contractParams?.name || 'MyToken',
+            abbreviation: contractParams?.symbol || 'MTK',
+            url: contractParams?.url || '',
+            totalSupply: parseInt(contractParams?.initialSupply || '1000000'),
+            precision: Number(contractParams?.decimals ?? 6),
           },
-          body: JSON.stringify({
-            action: 'deploy',
-            params: {
-              name: contractParams?.name || 'MyToken',
-              abbreviation: contractParams?.symbol || 'MTK',
-              url: contractParams?.url || '',
-              totalSupply: parseInt(contractParams?.initialSupply || '1000000'),
-              precision: contractParams?.decimals || 18,
-              privateKey: privateKey
-            }
-          }),
+          submitUrl: '/api/deploy-orc10',
+          address: userAddress,
+          onStage: setDeployStage,
         });
-
-        const deployResult = await deployResponse.json();
-
-        if (!deployResult.success) {
-          setModalError(deployResult.error || 'Ошибка деплоя ORC-10 токена');
-          return;
-        }
 
         setDeploymentResult(deployResult);
         setCurrentStep('success');
-        console.log('ORC-10 токен успешно задеплоен!');
-
-        // Закрываем модальное окно
-        setShowPasswordModal(false);
-        setModalPassword('');
-        setModalError('');
-
+        closeDeployModal();
+        toast.success(deployResult.message || 'ORC-10 токен выпущен');
       } else {
-        // Для ORC-20 используем стандартный процесс
-        console.log('Сохраняем контракт в БД...');
-
-        // Получаем текущий кошелек
-        const currentWallet = getCurrentWallet();
-        if (!currentWallet) {
-          setModalError('Кошелек не подключен. Пожалуйста, подключите кошелек.');
-          return;
-        }
-
-        // Расшифровываем приватный ключ для получения адреса
-        const privateKey = await decryptPrivateKeyData(currentWallet.encryptedData, modalPassword);
-        if (!privateKey) {
-          setModalError('Неверный пароль.');
-          return;
-        }
-
-        // Деплоим контракт (генерация, компиляция, Загрузка и сохранение в одном запросе)
-        const deployResponse = await fetch('/api/deploy-contract', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            contractType,
-            params: contractParams,
-            issuer: currentWallet.address,
-            privateKey: privateKey
-          }),
+        // ORC-20: сервер компилирует контракт и собирает CreateSmartContract, OrgonLink подписывает
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const deployResult = await runSignedFlow<any>({
+          prepareUrl: '/api/deploy-contract/prepare',
+          prepareBody: { contractType, params: contractParams, issuer: userAddress },
+          submitUrl: '/api/deploy-contract',
+          submitBody: { contractType, params: contractParams },
+          address: userAddress,
+          onStage: setDeployStage,
         });
-
-        const deployResult = await deployResponse.json();
-
-        if (!deployResult.success) {
-          setModalError(deployResult.error || 'Ошибка деплоя контракта');
-          return;
-        }
 
         setDeploymentResult(deployResult);
         setCurrentStep('success');
 
-        // Для всех типов токенов показываем сообщение об ожидании подтверждения
+        // Проверяем статус токена в Gate API через 30 секунд
         if (deployResult.token) {
-          console.log(`${contractType} токен отправлен на деплой, ждем 171 секунду перед проверкой...`);
-          // Запускаем проверку статуса токена через 171 секунду
-          // Используем tokenId (реальный адрес контракта/assetIssueID) для проверки статуса в Gate API
           setTimeout(async () => {
             await checkTokenStatus(deployResult.token.tokenId);
-          }, 30_000); // 171 секунда
-        } else {
-          console.log('Контракт успешно задеплоен!');
+          }, 30_000);
         }
 
-        // Закрываем модальное окно
-        setShowPasswordModal(false);
-        setModalPassword('');
-        setModalError('');
+        closeDeployModal();
+        toast.success('Контракт отправлен в сеть');
       }
 
+      window.dispatchEvent(new CustomEvent('balanceUpdated'));
     } catch (err) {
       console.error('Ошибка деплоя:', err);
       setModalError(err instanceof Error ? err.message : 'Ошибка деплоя');
     } finally {
       setIsDeployLoading(false);
+      setDeployStage('');
     }
   };
 
@@ -987,7 +935,7 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
     setError(null);
     setActiveCompilationTab('info');
     setShowPasswordModal(false);
-    setModalPassword('');
+    setDeployStage('');
     setModalError('');
     setIsDeployLoading(false);
     onReset?.();
@@ -1268,7 +1216,7 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
 
       {renderStep()}
 
-      {/* Модальное окно для ввода пароля */}
+      {/* Окно подтверждения деплоя через OrgonLink */}
       {showPasswordModal && createPortal(
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6">
@@ -1289,28 +1237,16 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
             </div>
 
             <div className="mb-6">
-              <label htmlFor="modalPassword" className="block text-sm font-medium text-gray-700 mb-2">
-                Введите пароль для подтверждения *
-              </label>
-              <input
-                type="password"
-                id="modalPassword"
-                value={modalPassword}
-                onChange={(e) => setModalPassword(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !isDeployLoading) {
-                    e.preventDefault();
-                    if (modalPassword) {
-                      handlePasswordSubmit();
-                    } else {
-                      setModalError('Пароль обязателен');
-                    }
-                  }
-                }}
-                placeholder="Введите пароль"
-                className="w-full px-3 py-2 border-2 border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
-                autoFocus
-              />
+              <p className="text-sm text-gray-600 mb-2">
+                <strong>Эмитент:</strong>{' '}
+                <span className="font-mono break-all">{userAddress}</span>
+              </p>
+              <p className="text-sm text-gray-600">
+                {deployStage === 'prepare' && 'Готовим транзакцию…'}
+                {deployStage === 'sign' && 'Подтвердите транзакцию в окне OrgonLink'}
+                {deployStage === 'submit' && 'Отправляем транзакцию в сеть и ждём подтверждения…'}
+                {!deployStage && 'После нажатия «Подписать в OrgonLink» откроется окно кошелька для подтверждения.'}
+              </p>
               {modalError && (
                 <p className="mt-2 text-sm text-red-600">{modalError}</p>
               )}
@@ -1318,11 +1254,7 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
 
             <ButtonGroup className="flex space-x-3">
               <ButtonCancel
-                onClick={() => {
-                  setShowPasswordModal(false);
-                  setModalPassword('');
-                  setModalError('');
-                }}
+                onClick={closeDeployModal}
                 disabled={isDeployLoading}
               >
                 Отмена
@@ -1332,7 +1264,7 @@ export function ContractWizard({ contractType, orc20Features, onStepChange, bala
                 disabled={isDeployLoading}
                 loading={isDeployLoading}
               >
-                Подтвердить
+                Подписать в OrgonLink
               </ButtonPrimary>
             </ButtonGroup>
           </div>
